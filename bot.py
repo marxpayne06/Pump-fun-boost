@@ -5,11 +5,10 @@ import threading
 import requests
 from flask import Flask
 from telegram import (
-    Update, ReplyKeyboardMarkup, KeyboardButton,
-    InlineKeyboardMarkup, InlineKeyboardButton, ReplyKeyboardRemove
+    Update, ReplyKeyboardMarkup, KeyboardButton
 )
 from telegram.ext import (
-    Application, CommandHandler, MessageHandler, CallbackQueryHandler,
+    Application, CommandHandler, MessageHandler,
     ContextTypes, filters
 )
 
@@ -24,22 +23,49 @@ HERO_PHOTO = "https://placehold.co/800x400/111827/10b981.png?text=Pump.fun+Boost
 BANNERS = {
     "welcome": HERO_PHOTO,
     "trending": HERO_PHOTO,
-    "volume": HERO_PHOTO,
     "pump": HERO_PHOTO,
+    "deposit": HERO_PHOTO,
+    "volume": HERO_PHOTO,
     "verify": HERO_PHOTO,
     "support": HERO_PHOTO,
     "about": HERO_PHOTO,
 }
 
+# Trending packages
+SOL_TRENDING_TIERS = {
+    "⏳ 5 Hours | 1 SOL":     {"label": "5 Hours",  "price": 1.0,  "mode": "SOL Trending"},
+    "⏳ 7 Hours | 1.7 SOL":   {"label": "7 Hours",  "price": 1.7,  "mode": "SOL Trending"},
+    "⏳ 12 Hours | 3.5 SOL":  {"label": "12 Hours", "price": 3.5,  "mode": "SOL Trending"},
+    "⏳ 18 Hours | 5 SOL":    {"label": "18 Hours", "price": 5.0,  "mode": "SOL Trending"},
+    "⏳ 24 Hours | 7.5 SOL":  {"label": "24 Hours", "price": 7.5,  "mode": "SOL Trending"},
+    "⏳ 32 Hours | 11 SOL":   {"label": "32 Hours", "price": 11.0, "mode": "SOL Trending"},
+}
+
+PUMP_TRENDING_TIERS = {
+    "🔥 4 Hours | 0.8 SOL":   {"label": "4 Hours",  "price": 0.8,  "mode": "Pump Trending"},
+    "🔥 8 Hours | 1.5 SOL":   {"label": "8 Hours",  "price": 1.5,  "mode": "Pump Trending"},
+    "🔥 12 Hours | 2.2 SOL":  {"label": "12 Hours", "price": 2.2,  "mode": "Pump Trending"},
+    "🔥 24 Hours | 4.0 SOL":  {"label": "24 Hours", "price": 4.0,  "mode": "Pump Trending"},
+}
+
+# Start Pump tiers (0.4 SOL min to 0.7 SOL max)
+PUMP_BUMP_TIERS = {
+    "🟢 0.4 SOL": {"price": 0.4, "label": "Starter Bump (0.4 SOL)"},
+    "🟢 0.5 SOL": {"price": 0.5, "label": "Standard Bump (0.5 SOL)"},
+    "🟢 0.6 SOL": {"price": 0.6, "label": "Boost Bump (0.6 SOL)"},
+    "🟢 0.7 SOL": {"price": 0.7, "label": "Max Bump (0.7 SOL)"},
+}
+
 # Volume packages (edit freely)
 PACKAGES = {
-    "iron":    {"name": "Iron",    "price": 2.9,  "volume": "$40,000"},
-    "bronze":  {"name": "Bronze",  "price": 4.0,  "volume": "$92,000"},
-    "silver":  {"name": "Silver",  "price": 5.9,  "volume": "$466,000"},
-    "gold":    {"name": "Gold",    "price": 7.0,  "volume": "$932,000"},
-    "platinum":{"name": "Platinum","price": 8.9,  "volume": "$1,400,000"},
-    "diamond": {"name": "Diamond", "price": 10.0, "volume": "$2,400,000"},
+    "iron":     {"button": "2.9 SOL | (Iron)",     "name": "Iron",     "price": 2.9,  "volume": "$40,200"},
+    "bronze":   {"button": "4.0 SOL | (Bronze)",   "name": "Bronze",   "price": 4.0,  "volume": "$92,000"},
+    "silver":   {"button": "5.9 SOL | (Silver)",   "name": "Silver",   "price": 5.9,  "volume": "$466,000"},
+    "gold":     {"button": "7.0 SOL | (Gold)",     "name": "Gold",     "price": 7.0,  "volume": "$932,000"},
+    "platinum": {"button": "8.9 SOL | (Platinum)", "name": "Platinum", "price": 8.9,  "volume": "$1,400,000"},
+    "diamond":  {"button": "10.0 SOL | (Diamond)", "name": "Diamond",  "price": 10.0, "volume": "$2,400,000"},
 }
+BUTTON_TO_PKG = {v["button"]: k for k, v in PACKAGES.items()}
 
 logging.basicConfig(
     format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
@@ -58,21 +84,96 @@ def run_flask():
     flask_app.run(host="0.0.0.0", port=PORT)
 
 # ================== KEYBOARDS ==================
+def nav_row(include_cancel: bool = False):
+    row = [KeyboardButton("⬅️ Back"), KeyboardButton("🏠 Main Menu")]
+    if include_cancel:
+        return [[KeyboardButton("❌ Cancel")], row]
+    return [row]
+
 def main_menu():
     keyboard = [
-        [KeyboardButton("🚀 Start Trending"), KeyboardButton("📈 Volume Boost")],
-        [KeyboardButton("🟢 Start Pump"), KeyboardButton("✅ Verify Token")],
-        [KeyboardButton("🛠 Support"), KeyboardButton("ℹ️ About")],
+        [KeyboardButton("♻️ Start Trending")],
+        [KeyboardButton("🟢 Start Pump"), KeyboardButton("💹 Deposit")],
+        [KeyboardButton("🧪 Volume Boost"), KeyboardButton("💬 Support")],
+        [KeyboardButton("🔰 Verify Token")],
     ]
     return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
 
-def cancel_keyboard():
-    return ReplyKeyboardMarkup([[KeyboardButton("❌ Cancel")]], resize_keyboard=True)
+def trending_menu():
+    keyboard = [
+        [KeyboardButton("💹 SOLTRENDING")],
+        [KeyboardButton("💹 PUMPTRENDING")],
+        *nav_row()
+    ]
+    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
+
+def sol_trending_tiers_keyboard():
+    keyboard = [
+        [KeyboardButton("⏳ 5 Hours | 1 SOL")],
+        [KeyboardButton("⏳ 7 Hours | 1.7 SOL"), KeyboardButton("⏳ 12 Hours | 3.5 SOL")],
+        [KeyboardButton("⏳ 18 Hours | 5 SOL"), KeyboardButton("⏳ 24 Hours | 7.5 SOL")],
+        [KeyboardButton("⏳ 32 Hours | 11 SOL")],
+        *nav_row()
+    ]
+    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
+
+def pump_trending_tiers_keyboard():
+    keyboard = [
+        [KeyboardButton("🔥 4 Hours | 0.8 SOL"), KeyboardButton("🔥 8 Hours | 1.5 SOL")],
+        [KeyboardButton("🔥 12 Hours | 2.2 SOL"), KeyboardButton("🔥 24 Hours | 4.0 SOL")],
+        *nav_row()
+    ]
+    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
+
+def pump_bump_keyboard():
+    keyboard = [
+        [KeyboardButton("🟢 0.4 SOL")],
+        [KeyboardButton("🟢 0.5 SOL"), KeyboardButton("🟢 0.6 SOL")],
+        [KeyboardButton("🟢 0.7 SOL")],
+        *nav_row()
+    ]
+    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
+
+def volume_packages_keyboard():
+    keyboard = [[KeyboardButton(p["button"])] for p in PACKAGES.values()]
+    keyboard.extend(nav_row())
+    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
+
+def deposit_keyboard():
+    keyboard = [
+        [KeyboardButton("📝 Submit Wallet / Tx Signature")],
+        *nav_row()
+    ]
+    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
+
+def verify_menu_keyboard():
+    keyboard = [
+        [KeyboardButton("🛡 Security Tips")],
+        [KeyboardButton("💳 Why Verify Public Data"), KeyboardButton("💳 How Verification Works")],
+        [KeyboardButton("🔰 Verify Token CA")],
+        *nav_row()
+    ]
+    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
+
+def support_keyboard():
+    keyboard = [
+        [KeyboardButton("📩 Message Admin")],
+        *nav_row()
+    ]
+    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
+
+def input_nav_keyboard():
+    return ReplyKeyboardMarkup(nav_row(include_cancel=True), resize_keyboard=True)
 
 # ================== HELPERS ==================
 def is_valid_solana_address(addr: str) -> bool:
     # Basic Solana address check (base58, typical length)
     return bool(re.match(r'^[1-9A-HJ-NP-Za-km-z]{32,44}$', addr.strip()))
+
+def push_screen(context: ContextTypes.DEFAULT_TYPE, screen: str):
+    stack = context.user_data.setdefault("nav_stack", [])
+    if not stack or stack[-1] != screen:
+        stack.append(screen)
 
 async def send_card(update: Update, text: str, reply_markup=None, banner_key: str | None = None):
     photo_url = BANNERS.get(banner_key) if banner_key else None
@@ -137,9 +238,10 @@ async def get_token_info(ca: str) -> str:
         logger.error(e)
         return "⚠️ Could not fetch token data right now. Please try again later."
 
-# ================== HANDLERS ==================
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+# ================== SCREENS ==================
+async def show_main_menu(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.clear()
+    context.user_data["nav_stack"] = ["main_menu"]
     welcome = (
         "💊 *Welcome to Pump.fun Boost*\n\n"
         "Transparent tools for Solana tokens:\n"
@@ -149,6 +251,114 @@ async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         "⚠️ *We never ask for private keys or seed phrases.*"
     )
     await send_card(update, welcome, reply_markup=main_menu(), banner_key="welcome")
+
+async def show_trending_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, push: bool = True):
+    if push:
+        push_screen(context, "trending_menu")
+    context.user_data["state"] = None
+    text = (
+        "♻️ *Premium Trending*\n\n"
+        "Ready to boost your project's visibility? Trending helps drive eyes through "
+        "milestone & momentum alerts, organic chart attention, and community reach.\n\n"
+        "🟢 Paid campaigns qualify for spotlight & daily AMA features.\n\n"
+        "➡️ Choose *SOLTRENDING* or *PUMPTRENDING* below to start:"
+    )
+    await send_card(update, text, reply_markup=trending_menu(), banner_key="trending")
+
+async def show_pump_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, push: bool = True):
+    if push:
+        push_screen(context, "pump_menu")
+    context.user_data["state"] = None
+    text = (
+        "🟢 *Pump.fun & Raydium Bump Bot*\n\n"
+        "Fast bump orders to keep your token active on Pump.fun and Raydium.\n\n"
+        "• *Range:* 0.4 SOL – 0.7 SOL\n"
+        "• *Supported:* Pump.fun & Raydium tokens\n"
+        "• *Payment:* On-chain SOL transfer\n\n"
+        "➡️ Select a bump option below:"
+    )
+    await send_card(update, text, reply_markup=pump_bump_keyboard(), banner_key="pump")
+
+async def show_deposit_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, push: bool = True):
+    if push:
+        push_screen(context, "deposit_menu")
+    context.user_data["state"] = None
+    text = (
+        "💹 *Deposit SOL*\n\n"
+        "Send your SOL payment directly to our official deposit address:\n\n"
+        f"`{PAYMENT_ADDRESS}`\n\n"
+        "*(Tap the address above to copy)*\n\n"
+        "• Only send Solana (SOL) on the Solana network.\n"
+        "• You can optionally attach your public wallet address or transaction signature for faster tracking.\n"
+        "• ⚠️ *We never ask for seed phrases or private keys.*"
+    )
+    await send_card(update, text, reply_markup=deposit_keyboard(), banner_key="deposit")
+
+async def show_volume_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, push: bool = True):
+    if push:
+        push_screen(context, "volume_menu")
+    context.user_data["state"] = None
+    text = (
+        "🧪 *Volume Booster*\n\n"
+        "Choose the desired Volume Boost package:\n\n"
+        "• *Iron Package* — $40,200 Volume (`2.9 SOL`)\n"
+        "• *Bronze Package* — $92,000 Volume (`4.0 SOL`)\n"
+        "• *Silver Package* — $466,000 Volume (`5.9 SOL`)\n"
+        "• *Gold Package* — $932,000 Volume (`7.0 SOL`)\n"
+        "• *Platinum Package* — $1,400,000 Volume (`8.9 SOL`)\n"
+        "• *Diamond Package* — $2,400,000 Volume (`10.0 SOL`)\n\n"
+        "➡️ Pick a package below:"
+    )
+    await send_card(update, text, reply_markup=volume_packages_keyboard(), banner_key="volume")
+
+async def show_verify_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, push: bool = True):
+    if push:
+        push_screen(context, "verify_menu")
+    context.user_data["state"] = None
+    text = (
+        "🔰 *Verify Token*\n\n"
+        "Inspect public token metrics (price, liquidity, 24h volume, and DEX pair info) "
+        "directly from DexScreener before placing any order.\n\n"
+        "• *Public data only* — no seed phrases or private keys ever requested.\n"
+        "• Tap *Verify Token CA* below to check a token address."
+    )
+    await send_card(update, text, reply_markup=verify_menu_keyboard(), banner_key="verify")
+
+async def show_support_menu(update: Update, context: ContextTypes.DEFAULT_TYPE, push: bool = True):
+    if push:
+        push_screen(context, "support_menu")
+    context.user_data["state"] = None
+    text = (
+        "💬 *Support*\n\n"
+        "Need help with an order, payment status, or campaign details?\n"
+        "Tap *Message Admin* below to send your note directly to our team."
+    )
+    await send_card(update, text, reply_markup=support_keyboard(), banner_key="support")
+
+async def go_back(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    stack = context.user_data.get("nav_stack", ["main_menu"])
+    context.user_data["state"] = None
+    if len(stack) > 1:
+        stack.pop()
+        prev_screen = stack[-1]
+    else:
+        prev_screen = "main_menu"
+
+    screen_map = {
+        "main_menu": show_main_menu,
+        "trending_menu": lambda u, c: show_trending_menu(u, c, push=False),
+        "pump_menu": lambda u, c: show_pump_menu(u, c, push=False),
+        "deposit_menu": lambda u, c: show_deposit_menu(u, c, push=False),
+        "volume_menu": lambda u, c: show_volume_menu(u, c, push=False),
+        "verify_menu": lambda u, c: show_verify_menu(u, c, push=False),
+        "support_menu": lambda u, c: show_support_menu(u, c, push=False),
+    }
+    handler = screen_map.get(prev_screen, show_main_menu)
+    await handler(update, context)
+
+# ================== HANDLERS ==================
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    await show_main_menu(update, context)
 
 async def about(update: Update, context: ContextTypes.DEFAULT_TYPE):
     text = (
@@ -167,184 +377,341 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
     user = update.effective_user
     state = context.user_data.get("state")
 
-    # Cancel anywhere
+    # Global Main Menu & Back navigation
+    if text == "🏠 Main Menu":
+        await show_main_menu(update, context)
+        return
+
+    if text == "⬅️ Back":
+        await go_back(update, context)
+        return
+
     if text == "❌ Cancel":
-        context.user_data.clear()
-        await update.message.reply_text("Cancelled.", reply_markup=main_menu())
+        context.user_data["state"] = None
+        await go_back(update, context)
         return
 
     # ===== MAIN MENU =====
-    if text == "🚀 Start Trending":
-        context.user_data["state"] = "trending_ca"
-        await send_card(
-            update,
-            "Send the *token Contract Address* (CA) you want to submit for trending.",
-            reply_markup=cancel_keyboard(),
-            banner_key="trending"
-        )
-        return
-
-    if text == "📈 Volume Boost":
-        buttons = [
-            [InlineKeyboardButton(f"{p['name']} — {p['price']} SOL", callback_data=f"pkg_{k}")]
-            for k, p in PACKAGES.items()
-        ]
-        await send_card(
-            update,
-            "*Choose a Volume Boost package:*\n\n"
-            "After selecting you will receive a clear payment address.\n"
-            "We only process after confirmed payment.",
-            reply_markup=InlineKeyboardMarkup(buttons),
-            banner_key="volume"
-        )
-        return
-
-    if text == "✅ Verify Token":
-        context.user_data["state"] = "verify_ca"
-        await send_card(
-            update,
-            "Paste the token *Contract Address* and I’ll fetch public data.",
-            reply_markup=cancel_keyboard(),
-            banner_key="verify"
-        )
+    if text == "♻️ Start Trending":
+        await show_trending_menu(update, context, push=True)
         return
 
     if text == "🟢 Start Pump":
+        await show_pump_menu(update, context, push=True)
+        return
+
+    if text == "💹 Deposit":
+        await show_deposit_menu(update, context, push=True)
+        return
+
+    if text == "🧪 Volume Boost":
+        await show_volume_menu(update, context, push=True)
+        return
+
+    if text == "💬 Support":
+        await show_support_menu(update, context, push=True)
+        return
+
+    if text == "🔰 Verify Token":
+        await show_verify_menu(update, context, push=True)
+        return
+
+    # ===== TRENDING SUB-FLOW =====
+    if text == "💹 SOLTRENDING":
+        context.user_data["trending_mode"] = "SOL Trending"
+        context.user_data["state"] = "trending_sol_ca"
+        await update.message.reply_text(
+            "➡️ Kindly enter token *Contract Address (CA)* for *SOL Trending*:",
+            parse_mode="Markdown",
+            reply_markup=input_nav_keyboard()
+        )
+        return
+
+    if text == "💹 PUMPTRENDING":
+        context.user_data["trending_mode"] = "Pump Trending"
+        context.user_data["state"] = "trending_pump_ca"
+        await update.message.reply_text(
+            "➡️ Kindly enter token *Contract Address (CA)* for *Pump Trending*:",
+            parse_mode="Markdown",
+            reply_markup=input_nav_keyboard()
+        )
+        return
+
+    if text in SOL_TRENDING_TIERS:
+        tier = SOL_TRENDING_TIERS[text]
+        ca = context.user_data.get("trending_ca", "Not provided")
+        msg = (
+            f"♻️ *New SOL Trending Order*\n\n"
+            f"From: [{user.first_name}](tg://user?id={user.id}) (`{user.id}`)\n"
+            f"CA: `{ca}`\n"
+            f"Duration: *{tier['label']}*\n"
+            f"Amount: *{tier['price']} SOL*"
+        )
+        await notify_admin(context, msg)
+        order_text = (
+            f"✅ *SOL Trending Order Created*\n\n"
+            f"• *Token CA:* `{ca}`\n"
+            f"• *Duration:* {tier['label']}\n"
+            f"• *Amount Due:* *{tier['price']} SOL*\n\n"
+            f"🟢 *Payment Address (Tap to Copy):*\n"
+            f"`{PAYMENT_ADDRESS}`\n\n"
+            f"Once payment is sent, share your tx signature in 💬 Support if needed.\n"
+            f"⚠️ Never send to any other address."
+        )
+        context.user_data["state"] = None
+        await update.message.reply_text(order_text, parse_mode="Markdown", reply_markup=trending_menu())
+        return
+
+    if text in PUMP_TRENDING_TIERS:
+        tier = PUMP_TRENDING_TIERS[text]
+        ca = context.user_data.get("trending_ca", "Not provided")
+        msg = (
+            f"🔥 *New Pump Trending Order*\n\n"
+            f"From: [{user.first_name}](tg://user?id={user.id}) (`{user.id}`)\n"
+            f"CA: `{ca}`\n"
+            f"Duration: *{tier['label']}*\n"
+            f"Amount: *{tier['price']} SOL*"
+        )
+        await notify_admin(context, msg)
+        order_text = (
+            f"✅ *Pump Trending Order Created*\n\n"
+            f"• *Token CA:* `{ca}`\n"
+            f"• *Duration:* {tier['label']}\n"
+            f"• *Amount Due:* *{tier['price']} SOL*\n\n"
+            f"🟢 *Payment Address (Tap to Copy):*\n"
+            f"`{PAYMENT_ADDRESS}`\n\n"
+            f"Once payment is sent, share your tx signature in 💬 Support if needed.\n"
+            f"⚠️ Never send to any other address."
+        )
+        context.user_data["state"] = None
+        await update.message.reply_text(order_text, parse_mode="Markdown", reply_markup=trending_menu())
+        return
+
+    # ===== START PUMP SUB-FLOW =====
+    if text in PUMP_BUMP_TIERS:
+        tier = PUMP_BUMP_TIERS[text]
+        context.user_data["selected_bump"] = tier
         context.user_data["state"] = "pump_ca"
-        await send_card(
-            update,
-            "🟢 *Start Pump*\n\n"
-            "Send the *token Contract Address* (CA) you want to bump.\n"
-            "Fee: *0.2 SOL* per token.",
-            reply_markup=cancel_keyboard(),
-            banner_key="pump"
+        await update.message.reply_text(
+            f"➡️ Send the token *Contract Address (CA)* for *{tier['label']}*:",
+            parse_mode="Markdown",
+            reply_markup=input_nav_keyboard()
         )
         return
 
-    if text == "🛠 Support":
+    # ===== VOLUME BOOST SUB-FLOW =====
+    if text in BUTTON_TO_PKG:
+        pkg_key = BUTTON_TO_PKG[text]
+        pkg = PACKAGES[pkg_key]
+        context.user_data["selected_pkg"] = pkg
+        context.user_data["state"] = "volume_ca"
+        await update.message.reply_text(
+            f"Please enter the *Contract Address (CA)* of the token you want to Volume Boost "
+            f"(Raydium or Pump.fun)\n\n"
+            f"*Selected:* {pkg['name']} (`{pkg['price']} SOL` — {pkg['volume']} Volume)",
+            parse_mode="Markdown",
+            reply_markup=input_nav_keyboard()
+        )
+        return
+
+    # ===== DEPOSIT SUB-FLOW =====
+    if text == "📝 Submit Wallet / Tx Signature":
+        context.user_data["state"] = "deposit_ref"
+        await update.message.reply_text(
+            "Paste your *public Solana wallet address* or *transaction signature* for reference:",
+            parse_mode="Markdown",
+            reply_markup=input_nav_keyboard()
+        )
+        return
+
+    # ===== VERIFY TOKEN SUB-FLOW =====
+    if text == "🛡 Security Tips":
+        await update.message.reply_text(
+            "🛡 *Security Tips*\n\n"
+            "• Never share your seed phrase or private key with anyone or any bot.\n"
+            "• Always double-check the token Contract Address (CA) before sending funds.\n"
+            f"• Only send SOL to `{PAYMENT_ADDRESS}`.",
+            parse_mode="Markdown",
+            reply_markup=verify_menu_keyboard()
+        )
+        return
+
+    if text == "💳 Why Verify Public Data":
+        await update.message.reply_text(
+            "💳 *Why Verify Public Data*\n\n"
+            "Checking public pair metrics helps confirm a token is indexed on-chain, "
+            "review liquidity and 24h volume, and spot typos in the Contract Address.",
+            parse_mode="Markdown",
+            reply_markup=verify_menu_keyboard()
+        )
+        return
+
+    if text == "💳 How Verification Works":
+        await update.message.reply_text(
+            "💳 *How Verification Works*\n\n"
+            "1. Tap *🔰 Verify Token CA*.\n"
+            "2. Paste a valid Solana token Contract Address.\n"
+            "3. The bot fetches live public pair stats from DexScreener.",
+            parse_mode="Markdown",
+            reply_markup=verify_menu_keyboard()
+        )
+        return
+
+    if text == "🔰 Verify Token CA":
+        context.user_data["state"] = "verify_ca"
+        await update.message.reply_text(
+            "Paste the token *Contract Address (CA)* and I’ll fetch public data.",
+            parse_mode="Markdown",
+            reply_markup=input_nav_keyboard()
+        )
+        return
+
+    # ===== SUPPORT SUB-FLOW =====
+    if text == "📩 Message Admin":
         context.user_data["state"] = "support"
-        await send_card(
-            update,
-            "Write your message and it will be forwarded to the admin.\n"
-            "You can also just type your question now.",
-            reply_markup=cancel_keyboard(),
-            banner_key="support"
+        await update.message.reply_text(
+            "Write your message and it will be forwarded to the admin.",
+            reply_markup=input_nav_keyboard()
         )
-        return
-
-    if text == "ℹ️ About":
-        await about(update, context)
         return
 
     # ===== STATES =====
+    if state == "trending_sol_ca":
+        if not is_valid_solana_address(text):
+            await update.message.reply_text(
+                "That doesn’t look like a valid Solana address. Try again or tap ⬅️ Back / ❌ Cancel."
+            )
+            return
+        context.user_data["trending_ca"] = text
+        context.user_data["state"] = None
+        await update.message.reply_text(
+            "🕒 Kindly choose your *SOL Trending* duration below:",
+            parse_mode="Markdown",
+            reply_markup=sol_trending_tiers_keyboard()
+        )
+        return
+
+    if state == "trending_pump_ca":
+        if not is_valid_solana_address(text):
+            await update.message.reply_text(
+                "That doesn’t look like a valid Solana address. Try again or tap ⬅️ Back / ❌ Cancel."
+            )
+            return
+        context.user_data["trending_ca"] = text
+        context.user_data["state"] = None
+        await update.message.reply_text(
+            "🕒 Kindly choose your *Pump Trending* duration below:",
+            parse_mode="Markdown",
+            reply_markup=pump_trending_tiers_keyboard()
+        )
+        return
+
     if state == "pump_ca":
         if not is_valid_solana_address(text):
-            await update.message.reply_text("That doesn’t look like a valid Solana address. Try again or tap ❌ Cancel.")
+            await update.message.reply_text(
+                "That doesn’t look like a valid Solana address. Try again or tap ⬅️ Back / ❌ Cancel."
+            )
             return
+        tier = context.user_data.get("selected_bump", {"price": 0.4, "label": "Bump Order"})
         msg = (
-            f"🟢 *New Pump Bump Request*\n\n"
+            f"🟢 *New Pump Bump Order*\n\n"
             f"From: [{user.first_name}](tg://user?id={user.id}) (`{user.id}`)\n"
-            f"CA: `{text}`"
+            f"CA: `{text}`\n"
+            f"Option: *{tier['label']}*\n"
+            f"Amount: *{tier['price']} SOL*"
         )
         await notify_admin(context, msg)
         await update.message.reply_text(
             f"🟢 *Pump Order Created*\n\n"
-            f"Token CA: `{text}`\n"
-            f"Send *0.2 SOL* to:\n"
+            f"• *Token CA:* `{text}`\n"
+            f"• *Option:* {tier['label']}\n"
+            f"• *Amount Due:* *{tier['price']} SOL*\n\n"
+            f"Send *{tier['price']} SOL* to:\n"
             f"`{PAYMENT_ADDRESS}`\n\n"
-            f"We process only after confirmed on-chain payment.\n"
+            f"We process after confirmed on-chain payment.\n"
             f"⚠️ Never send to any other address.",
             parse_mode="Markdown",
-            reply_markup=main_menu()
+            reply_markup=pump_bump_keyboard()
         )
-        context.user_data.clear()
+        context.user_data["state"] = None
         return
 
-    if state == "trending_ca":
+    if state == "volume_ca":
         if not is_valid_solana_address(text):
-            await update.message.reply_text("That doesn’t look like a valid Solana address. Try again or tap ❌ Cancel.")
+            await update.message.reply_text(
+                "That doesn’t look like a valid Solana address. Try again or tap ⬅️ Back / ❌ Cancel."
+            )
             return
-        context.user_data["ca"] = text
-        context.user_data["state"] = "trending_socials"
-        await update.message.reply_text(
-            "Got it. Optionally send Twitter / Telegram / Website links (or type `skip`).",
-            reply_markup=cancel_keyboard()
+        pkg = context.user_data.get("selected_pkg", PACKAGES["iron"])
+        msg = (
+            f"🧪 *New Volume Boost Order*\n\n"
+            f"From: [{user.first_name}](tg://user?id={user.id}) (`{user.id}`)\n"
+            f"CA: `{text}`\n"
+            f"Package: *{pkg['name']}* ({pkg['volume']} Volume)\n"
+            f"Amount: *{pkg['price']} SOL*"
         )
+        await notify_admin(context, msg)
+        order_msg = (
+            f"*Order Placed Successfully!*\n"
+            f"✅ *We have 1 available slot!* ✅\n\n"
+            f"• *Package:* {pkg['name']} ({pkg['volume']} Volume)\n"
+            f"• *Amount Due:* *{pkg['price']} SOL*\n"
+            f"• *Token CA:* `{text}`\n\n"
+            f"Once payment is received, you can confirm with support and campaign setup begins promptly.\n\n"
+            f"🟢 *Payment (Tap to Copy):*\n"
+            f"`{PAYMENT_ADDRESS}`"
+        )
+        context.user_data["state"] = None
+        await update.message.reply_text(order_msg, parse_mode="Markdown", reply_markup=volume_packages_keyboard())
         return
 
-    if state == "trending_socials":
-        socials = text if text.lower() != "skip" else "None provided"
-        ca = context.user_data.get("ca")
+    if state == "deposit_ref":
         msg = (
-            f"🚀 *New Trending Submission*\n\n"
+            f"💹 *Deposit Reference Submitted*\n\n"
             f"From: [{user.first_name}](tg://user?id={user.id}) (`{user.id}`)\n"
-            f"CA: `{ca}`\n"
-            f"Socials: {socials}"
+            f"Reference: `{text}`"
         )
         await notify_admin(context, msg)
         await update.message.reply_text(
-            "✅ Submission received!\nWe will review it and get back to you.",
-            reply_markup=main_menu()
+            f"✅ Reference logged and sent to admin.\n\n"
+            f"Deposit Address:\n`{PAYMENT_ADDRESS}`",
+            parse_mode="Markdown",
+            reply_markup=deposit_keyboard()
         )
-        context.user_data.clear()
+        context.user_data["state"] = None
         return
 
     if state == "verify_ca":
         if not is_valid_solana_address(text):
-            await update.message.reply_text("Invalid Solana address. Try again or cancel.")
+            await update.message.reply_text("Invalid Solana address. Try again or tap ⬅️ Back / ❌ Cancel.")
             return
         await update.message.reply_text("Fetching public data…")
         info = await get_token_info(text)
-        await update.message.reply_text(info, parse_mode="Markdown", disable_web_page_preview=False, reply_markup=main_menu())
-        context.user_data.clear()
+        await update.message.reply_text(
+            info,
+            parse_mode="Markdown",
+            disable_web_page_preview=False,
+            reply_markup=verify_menu_keyboard()
+        )
+        context.user_data["state"] = None
         return
 
     if state == "support":
         msg = (
-            f"🛠 *Support message*\n\n"
+            f"💬 *Support message*\n\n"
             f"From: [{user.first_name}](tg://user?id={user.id}) (`{user.id}`)\n\n"
             f"{text}"
         )
         await notify_admin(context, msg)
-        await update.message.reply_text("✅ Message sent to admin. We’ll reply soon.", reply_markup=main_menu())
-        context.user_data.clear()
+        await update.message.reply_text(
+            "✅ Message sent to admin. We’ll reply soon.",
+            reply_markup=support_keyboard()
+        )
+        context.user_data["state"] = None
         return
 
     # Fallback
     await update.message.reply_text("Please use the menu buttons.", reply_markup=main_menu())
-
-async def package_callback(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    query = update.callback_query
-    await query.answer()
-
-    pkg_key = query.data.replace("pkg_", "")
-    pkg = PACKAGES.get(pkg_key)
-    if not pkg:
-        await query.edit_message_text("Package not found.")
-        return
-
-    text = (
-        f"📦 *{pkg['name']} Package*\n\n"
-        f"Price: *{pkg['price']} SOL*\n"
-        f"Claimed volume: {pkg['volume']}\n\n"
-        f"Send exactly *{pkg['price']} SOL* to:\n"
-        f"`{PAYMENT_ADDRESS}`\n\n"
-        f"After sending, reply here with the *transaction signature* (or contact Support).\n"
-        f"We process only after confirmed on-chain payment.\n\n"
-        f"⚠️ Never send to any other address."
-    )
-    if query.message.caption is not None:
-        await query.edit_message_caption(caption=text, parse_mode="Markdown")
-    else:
-        await query.edit_message_text(text, parse_mode="Markdown")
-
-    # Optional: notify admin that someone selected a package
-    user = query.from_user
-    await notify_admin(
-        context,
-        f"📦 User selected *{pkg['name']}* ({pkg['price']} SOL)\n"
-        f"[{user.first_name}](tg://user?id={user.id}) (`{user.id}`)"
-    )
 
 def main():
     threading.Thread(target=run_flask, daemon=True).start()
@@ -353,7 +720,7 @@ def main():
     app = Application.builder().token(BOT_TOKEN).build()
 
     app.add_handler(CommandHandler("start", start))
-    app.add_handler(CallbackQueryHandler(package_callback, pattern="^pkg_"))
+    app.add_handler(CommandHandler("about", about))
     app.add_handler(MessageHandler(filters.TEXT & ~filters.COMMAND, handle_text))
 
     print("Bot is running...")
