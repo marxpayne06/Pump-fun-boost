@@ -561,6 +561,15 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         await notify_admin(context, msg)
 
+        if is_valid_solana_address(ca):
+            info = await get_token_info(ca)
+            await update.message.reply_text(
+                info,
+                parse_mode="Markdown",
+                disable_web_page_preview=False,
+                reply_markup=deposit_keyboard()
+            )
+
         order_text = (
             f"✅ *Verification Order Created*\n\n"
             f"• *Token CA:* `{ca}`\n"
@@ -572,15 +581,6 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         context.user_data["state"] = None
         await update.message.reply_text(order_text, parse_mode="Markdown", reply_markup=deposit_keyboard())
-
-        if is_valid_solana_address(ca):
-            info = await get_token_info(ca)
-            await update.message.reply_text(
-                info,
-                parse_mode="Markdown",
-                disable_web_page_preview=False,
-                reply_markup=deposit_keyboard()
-            )
         return
 
     if text == "🛡 Security Tips":
