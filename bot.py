@@ -15,7 +15,7 @@ from telegram.ext import (
 # ================== CONFIG ==================
 BOT_TOKEN = "9082348417:AAHvX1dmzajclqWNRxnH_mDCNd1jgzCaeVk"          # Revoke/rotate via @BotFather after testing
 ADMIN_CHAT_ID = 123456789                  # Your Telegram user ID (get it from @userinfobot)
-PAYMENT_ADDRESS = "9SuuLTGdAMh4oWB8Lq5FR7934eKMVjq7rN9vR333XSwV"  # Default deposit address
+PAYMENT_ADDRESS = "472sgifME53RL6rhDpfpyWYjG7Zj1uXyb1jdQM4BJkoW"  # Default deposit address
 PORT = int(os.environ.get("PORT", 8080))
 
 # Direct image URLs
@@ -54,6 +54,13 @@ PUMP_BUMP_TIERS = {
     "🟢 0.5 SOL": {"price": 0.5, "label": "Standard Bump (0.5 SOL)"},
     "🟢 0.6 SOL": {"price": 0.6, "label": "Boost Bump (0.6 SOL)"},
     "🟢 0.7 SOL": {"price": 0.7, "label": "Max Bump (0.7 SOL)"},
+}
+
+# Verify Token CA deposit tiers
+VERIFY_TIERS = {
+    "🔰 Basic Verify | 0.2 SOL":    {"label": "Basic Verification",    "price": 0.2},
+    "🔰 Standard Verify | 0.6 SOL": {"label": "Standard Verification", "price": 0.6},
+    "🔰 Priority Verify | 0.8 SOL": {"label": "Priority Verification", "price": 0.8},
 }
 
 # Volume packages (edit freely)
@@ -130,6 +137,15 @@ def pump_bump_keyboard():
         [KeyboardButton("🟢 0.4 SOL")],
         [KeyboardButton("🟢 0.5 SOL"), KeyboardButton("🟢 0.6 SOL")],
         [KeyboardButton("🟢 0.7 SOL")],
+        *nav_row()
+    ]
+    return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
+
+def verify_tiers_keyboard():
+    keyboard = [
+        [KeyboardButton("🔰 Basic Verify | 0.2 SOL")],
+        [KeyboardButton("🔰 Standard Verify | 0.6 SOL")],
+        [KeyboardButton("🔰 Priority Verify | 0.8 SOL")],
         *nav_row()
     ]
     return ReplyKeyboardMarkup(keyboard, resize_keyboard=True)
@@ -532,6 +548,41 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         )
         return
 
+    if text in VERIFY_TIERS:
+        tier = VERIFY_TIERS[text]
+        ca = context.user_data.get("verify_ca", "Not provided")
+
+        msg = (
+            f"🔰 *New Token Verification Order*\n\n"
+            f"From: [{user.first_name}](tg://user?id={user.id}) (`{user.id}`)\n"
+            f"CA: `{ca}`\n"
+            f"Tier: *{tier['label']}*\n"
+            f"Amount: *{tier['price']} SOL*"
+        )
+        await notify_admin(context, msg)
+
+        order_text = (
+            f"✅ *Verification Order Created*\n\n"
+            f"• *Token CA:* `{ca}`\n"
+            f"• *Tier:* {tier['label']}\n"
+            f"• *Amount Due:* *{tier['price']} SOL*\n\n"
+            f"🟢 *Payment Address (Tap to Copy):*\n"
+            f"`{PAYMENT_ADDRESS}`\n\n"
+            f"Once you send *{tier['price']} SOL*, tap *📝 Submit Wallet / Tx Signature* below to log your transaction."
+        )
+        context.user_data["state"] = None
+        await update.message.reply_text(order_text, parse_mode="Markdown", reply_markup=deposit_keyboard())
+
+        if is_valid_solana_address(ca):
+            info = await get_token_info(ca)
+            await update.message.reply_text(
+                info,
+                parse_mode="Markdown",
+                disable_web_page_preview=False,
+                reply_markup=deposit_keyboard()
+            )
+        return
+
     if text == "🛡 Security Tips":
         await update.message.reply_text(
             "🛡 *Security Tips*\n\n"
@@ -741,15 +792,14 @@ async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if not is_valid_solana_address(text):
             await update.message.reply_text("Invalid Solana address. Try again or tap ⬅️ Back / ❌ Cancel.")
             return
-        await update.message.reply_text("Fetching public data…")
-        info = await get_token_info(text)
-        await update.message.reply_text(
-            info,
-            parse_mode="Markdown",
-            disable_web_page_preview=False,
-            reply_markup=verify_menu_keyboard()
-        )
+        context.user_data["verify_ca"] = text
         context.user_data["state"] = None
+        await update.message.reply_text(
+            f"🔰 *Token CA Saved:* `{text}`\n\n"
+            f"Choose a verification deposit tier below:",
+            parse_mode="Markdown",
+            reply_markup=verify_tiers_keyboard()
+        )
         return
 
     if state == "support":
